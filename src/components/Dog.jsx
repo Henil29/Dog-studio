@@ -1,11 +1,21 @@
 import React, { useEffect, useRef } from 'react'
 import * as THREE from "three"
-import { Canvas, useThree } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { OrbitControls, useGLTF, useTexture, useAnimations } from '@react-three/drei'
 import gsap from "gsap";
 import { useGSAP } from '@gsap/react';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
+const CURSOR_PARALLAX_TILT_X = 0.055
+const CURSOR_PARALLAX_TILT_Y = 0.09
+const CURSOR_PARALLAX_POS = 0.012
+
+/** Tighter lens + scale so the hero fills ~70%+ of the viewport like dogstudio.co */
+const CAMERA_Z = 0.29
+const MODEL_SCALE = 0.85
+/** x+ = right, y+ = up — lowered so the hero isn’t hugging the top edge */
+const MODEL_POSITION = [ 0.10, -0.55, 0 ]
+const MODEL_ROTATION = [ -0.02, Math.PI / 3.45, 0 ]
 
 const Dog = () => {
 
@@ -17,7 +27,7 @@ const Dog = () => {
     const model = useGLTF("/models/dog.drc.glb")
 
     useThree(({ camera, scene, gl }) => {
-        camera.position.z = 0.55
+        camera.position.z = CAMERA_Z
         gl.toneMapping = THREE.ReinhardToneMapping
         gl.outputColorSpace = THREE.SRGBColorSpace
     })
@@ -149,7 +159,42 @@ const Dog = () => {
     })
 
     const dogModel = useRef(model)
+    const parallaxGroup = useRef(null)
+    const cursorTarget = useRef({ rotX: 0, rotY: 0, posX: 0, posY: 0 })
 
+    useEffect(() => {
+        const onPointerMove = (e) => {
+            const nx = (e.clientX / window.innerWidth) * 2 - 1
+            const ny = (e.clientY / window.innerHeight) * 2 - 1
+            cursorTarget.current.rotY = nx * CURSOR_PARALLAX_TILT_Y
+            cursorTarget.current.rotX = -ny * CURSOR_PARALLAX_TILT_X
+            cursorTarget.current.posX = nx * CURSOR_PARALLAX_POS
+            cursorTarget.current.posY = -ny * CURSOR_PARALLAX_POS
+        }
+        const onPointerLeave = () => {
+            cursorTarget.current.rotX = 0
+            cursorTarget.current.rotY = 0
+            cursorTarget.current.posX = 0
+            cursorTarget.current.posY = 0
+        }
+        window.addEventListener("pointermove", onPointerMove)
+        document.body.addEventListener("pointerleave", onPointerLeave)
+        return () => {
+            window.removeEventListener("pointermove", onPointerMove)
+            document.body.removeEventListener("pointerleave", onPointerLeave)
+        }
+    }, [])
+
+    useFrame((_, delta) => {
+        const g = parallaxGroup.current
+        if (!g) return
+        const dt = Math.min(delta, 0.05)
+        const l = 5
+        g.rotation.x = THREE.MathUtils.damp(g.rotation.x, cursorTarget.current.rotX, l, dt)
+        g.rotation.y = THREE.MathUtils.damp(g.rotation.y, cursorTarget.current.rotY, l, dt)
+        g.position.x = THREE.MathUtils.damp(g.position.x, cursorTarget.current.posX, l, dt)
+        g.position.y = THREE.MathUtils.damp(g.position.y, cursorTarget.current.posY, l, dt)
+    })
 
     useGSAP(() => {
 
@@ -159,7 +204,6 @@ const Dog = () => {
                 endTrigger: "#section-3",
                 start: "top top",
                 end: "bottom bottom",
-                markers: true,
                 scrub: true
             }
         })
@@ -294,7 +338,14 @@ const Dog = () => {
 
     return (
         <>
-            <primitive object={model.scene} position={[ 0.25, -0.55, 0 ]} rotation={[ 0, Math.PI / 3.9, 0 ]} />
+            <group ref={parallaxGroup}>
+                <primitive
+                    object={model.scene}
+                    position={MODEL_POSITION}
+                    rotation={MODEL_ROTATION}
+                    scale={MODEL_SCALE}
+                />
+            </group>
             <directionalLight position={[ 0, 5, 5 ]} color={0xFFFFFF} intensity={10} />
         </>
     )
